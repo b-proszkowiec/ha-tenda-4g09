@@ -27,8 +27,21 @@ PARALLEL_UPDATES = 0
 def get_router_status(data: object) -> RouterStatus:
     return data.status
 
-def get_data_limit(data: object) -> DataLimitSetting:
-    return data.data_limit
+def get_wan_info(data: object) -> RouterWanInfo | None:
+    """Return the first WAN, which the router may omit while it is starting."""
+    return next(iter(data.status.wan_info), None)
+
+def get_total_used_mb(data: object) -> str | None:
+    """Return data usage, or None if the router didn't report a number.
+
+    An error raised here would also stop the entities that follow from updating.
+    """
+    value = data.data_limit.total_used_mb
+    try:
+        float(value)
+    except (TypeError, ValueError):
+        return None
+    return value
 
 def get_connected_clients(data: object) -> list[dict]:
     clients: list[OnlineClient] = data.online_clients
@@ -60,7 +73,9 @@ SENSORS: tuple[TendaSensorEntityDescription, ...] = (
     TendaSensorEntityDescription(
         key="wan_ip",
         translation_key="wan_ip",
-        value_fn=lambda data: get_router_status(data).wan_info[0].ip,
+        value_fn=lambda data: (
+            x.ip if (x := get_wan_info(data)) is not None else None
+        ),
     ),
     TendaSensorEntityDescription(
         key="lan_ip",
@@ -115,7 +130,9 @@ SENSORS: tuple[TendaSensorEntityDescription, ...] = (
     TendaSensorEntityDescription(
         key="download_speed",
         translation_key="download_speed",
-        value_fn=lambda data: get_router_status(data).wan_info[0].download_speed,
+        value_fn=lambda data: (
+            x.download_speed if (x := get_wan_info(data)) is not None else None
+        ),
         native_unit_of_measurement=UnitOfDataRate.KILOBYTES_PER_SECOND,
         device_class=SensorDeviceClass.DATA_RATE,
         state_class=SensorStateClass.MEASUREMENT,
@@ -123,7 +140,9 @@ SENSORS: tuple[TendaSensorEntityDescription, ...] = (
     TendaSensorEntityDescription(
         key="upload_speed",
         translation_key="upload_speed",
-        value_fn=lambda data: get_router_status(data).wan_info[0].upload_speed,
+        value_fn=lambda data: (
+            x.upload_speed if (x := get_wan_info(data)) is not None else None
+        ),
         native_unit_of_measurement=UnitOfDataRate.KILOBYTES_PER_SECOND,
         device_class=SensorDeviceClass.DATA_RATE,
         state_class=SensorStateClass.MEASUREMENT,
@@ -131,7 +150,7 @@ SENSORS: tuple[TendaSensorEntityDescription, ...] = (
     TendaSensorEntityDescription(
         key="total_used_mb",
         translation_key="total_used_mb",
-        value_fn=lambda data: get_data_limit(data).total_used_mb,
+        value_fn=get_total_used_mb,
         native_unit_of_measurement=UnitOfInformation.MEGABYTES,
         device_class=SensorDeviceClass.DATA_SIZE,
         state_class=SensorStateClass.TOTAL_INCREASING,
